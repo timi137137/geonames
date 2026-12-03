@@ -87,15 +87,35 @@ jobs:
             echo "| db | ${{ steps.meta.outputs.db }} |"
           } >> "$GITHUB_STEP_SUMMARY"
 
-      - name: Upload artifacts
-        uses: actions/upload-artifact@v4
-        with:
-          name: geolite2-${{ steps.meta.outputs.version }}
-          path: |
-            dist/*.mmdb
-            dist/*.db
-            dist/manifest.json
-          retention-days: 90
+      # actions/upload-artifact 无论什么类型都会先打成 zip，下载到手的仍是压缩包。
+      # 这里改用 Release 资产：文件按原始字节存储，下载地址直接就是 mmdb / db 本身。
+      - name: Publish raw artifacts to Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ steps.meta.outputs.version }}
+        run: |
+          set -e
+          TAG="geolite2-${VERSION}"
+          MMDB="dist/GeoLite2-City_${VERSION}.mmdb"
+          DBFILE="dist/geonames_${VERSION}.db"
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "Release $TAG 已存在，覆盖同名资产"
+          else
+            gh release create "$TAG" \
+              --title "GeoLite2 ${VERSION}" \
+              --notes "GeoLite2-City MMDB 与 SQLite 数据库（版本日期 ${VERSION}）。资产为原始产物文件，未做任何压缩。"
+          fi
+
+          gh release upload "$TAG" "$MMDB" "$DBFILE" --clobber
+
+          {
+            echo ""
+            echo "### 原始产物下载"
+            echo ""
+            echo "- [${MMDB##*/}](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/download/${TAG}/${MMDB##*/})"
+            echo "- [${DBFILE##*/}](${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/releases/download/${TAG}/${DBFILE##*/})"
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Commit to repository
         if: ${{ github.event_name == 'schedule' || inputs.commit_artifacts }}

@@ -69,8 +69,17 @@ py -3 scripts\pipeline.py --keep-cache   # 保留 build\cache 里的原始压缩
 | `commit_mmdb` | false | 额外把约 50MB 的 `GeoLite2-City.mmdb` 提交回仓库 |
 
 一次运行做的事：还原 `build/cache` 与 `dist` 缓存 → 跑 `scripts/pipeline.py` → 读出
-`dist/manifest.json` 的版本日期 → 上传 `GeoLite2-City_YYYYMMDD.mmdb`、`geonames_YYYYMMDD.db`、
-`manifest.json` 作为 artifact（保留 90 天）→ 按参数把产物提交回仓库。
+`dist/manifest.json` 的版本日期 → 把 `GeoLite2-City_YYYYMMDD.mmdb` 与 `geonames_YYYYMMDD.db`
+原样上传到 Release（tag `geolite2-YYYYMMDD`）→ 按参数把产物提交回仓库。
+
+产物发布方式（不压缩）：
+
+- 用 `gh release create / upload` 发布，而不是 `actions/upload-artifact`。后者无论什么类型都会先打
+  zip，下载到手的还是压缩包；Release 资产按原始字节存储，下载地址直接就是 mmdb / db 文件本身。
+- 下载地址：
+  `https://github.com/<owner>/<repo>/releases/download/geolite2-YYYYMMDD/GeoLite2-City_YYYYMMDD.mmdb`
+  与 `.../geonames_YYYYMMDD.db`，同名资产重复运行时用 `--clobber` 覆盖。
+- 只发布 mmdb 与 db 两个文件，`manifest.json` 仅留在 `dist` 与运行摘要里。
 
 说明：
 
@@ -78,7 +87,8 @@ py -3 scripts\pipeline.py --keep-cache   # 保留 build\cache 里的原始压缩
 - 用 `GITHUB_TOKEN` 推送的提交不会再次触发工作流，不会形成循环。
 - 提交回仓库后，`main.go` 会自然使用仓库根目录最新的 `GeoLite2-City-Locations-en.csv`；
   原有 `go.yml` 会在这类提交上再跑一次 Go 构建，属于预期行为。
-- mmdb 默认只走 artifact、不进 git 历史：它约 50MB 且每周变化，纳入版本库会让仓库体积快速膨胀。
+- mmdb 默认不提交进 git 历史：它约 50MB 且每周变化，纳入版本库会让仓库体积快速膨胀；
+  需要原始文件时从 Release 资产下载即可。
 
 ## 5. 本地手动执行（可选）
 
