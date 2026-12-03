@@ -1,12 +1,12 @@
 name: GeoLite2 Pipeline
 
 # 定时 + 手动两条触发链路：
-#   1) schedule：每天 UTC 20:00（北京时间次日 04:00）自动检查上游版本并生成产物
+#   1) schedule：每月 1 号 UTC 03:00（北京时间当天 11:00）自动检查上游版本并生成产物
 #   2) workflow_dispatch：Actions 页面手动触发，可强制重建、可选择是否回写仓库
 
 on:
   schedule:
-    - cron: "0 20 * * *"
+    - cron: "0 3 1 * *"
   workflow_dispatch:
     inputs:
       force:

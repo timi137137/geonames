@@ -57,7 +57,7 @@ py -3 scripts\pipeline.py --keep-cache   # 保留 build\cache 里的原始压缩
 
 | 触发方式 | 说明 |
 | --- | --- |
-| 定时 | `schedule: cron "0 20 * * *"`，即 UTC 20:00 / 北京时间每天 04:00 自动检查上游版本 |
+| 定时 | `schedule: cron "0 3 1 * *"`，即 UTC 03:00 / 北京时间每月 1 号中午 11:00 自动检查上游版本 |
 | 手动 | Actions 页面选 `GeoLite2 Pipeline` → `Run workflow`，或 `gh workflow run geolite2.yml` |
 
 手动触发参数：
