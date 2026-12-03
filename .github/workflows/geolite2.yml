@@ -1,0 +1,130 @@
+name: GeoLite2 Pipeline
+
+# 定时 + 手动两条触发链路：
+#   1) schedule：每天 UTC 20:00（北京时间次日 04:00）自动检查上游版本并生成产物
+#   2) workflow_dispatch：Actions 页面手动触发，可强制重建、可选择是否回写仓库
+
+on:
+  schedule:
+    - cron: "0 20 * * *"
+  workflow_dispatch:
+    inputs:
+      force:
+        description: "强制重新下载并重建（忽略与已有产物的版本比对）"
+        type: boolean
+        default: false
+      commit_artifacts:
+        description: "把生成的 geonames.db 与最新 CSV 提交回仓库"
+        type: boolean
+        default: true
+      commit_mmdb:
+        description: "同时把 mmdb 提交回仓库（约 50MB，会显著增长仓库体积，默认关闭）"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: geolite2-pipeline
+  cancel-in-progress: false
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      # 缓存上一次的下载包与产物：版本没变时流水线会在 1 秒内跳过，不再重复下载 74MB
+      - name: Restore cache
+        uses: actions/cache@v4
+        with:
+          path: |
+            build/cache
+            dist
+          key: geolite2-${{ github.run_id }}
+          restore-keys: |
+            geolite2-
+
+      - name: Run pipeline
+        run: |
+          if [ "${{ inputs.force }}" = "true" ]; then
+            python scripts/pipeline.py --force
+          else
+            python scripts/pipeline.py
+          fi
+
+      - name: Read manifest
+        id: meta
+        run: |
+          python - <<'PY' >> "$GITHUB_OUTPUT"
+          import json
+          m = json.load(open("dist/manifest.json", encoding="utf-8"))
+          print("version=" + m["version_date"])
+          print("mmdb=" + next(k for k in m["outputs"] if k.endswith(".mmdb")))
+          print("db=" + next(k for k in m["outputs"] if k.endswith(".db")))
+          PY
+
+      - name: Show summary
+        run: |
+          echo "版本日期: ${{ steps.meta.outputs.version }}"
+          echo "MMDB    : ${{ steps.meta.outputs.mmdb }}"
+          echo "DB      : ${{ steps.meta.outputs.db }}"
+          ls -lh dist
+          {
+            echo "### GeoLite2 产物"
+            echo ""
+            echo "| 项 | 值 |"
+            echo "| --- | --- |"
+            echo "| 版本日期 | ${{ steps.meta.outputs.version }} |"
+            echo "| mmdb | ${{ steps.meta.outputs.mmdb }} |"
+            echo "| db | ${{ steps.meta.outputs.db }} |"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Upload artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: geolite2-${{ steps.meta.outputs.version }}
+          path: |
+            dist/*.mmdb
+            dist/*.db
+            dist/manifest.json
+          retention-days: 90
+
+      - name: Commit to repository
+        if: ${{ github.event_name == 'schedule' || inputs.commit_artifacts }}
+        env:
+          VERSION: ${{ steps.meta.outputs.version }}
+          COMMIT_MMDB: ${{ inputs.commit_mmdb }}
+        run: |
+          set -e
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          cp "dist/geonames_${VERSION}.db" geonames.db
+          if [ -f "build/work/GeoLite2-City-Locations-en.csv" ]; then
+            cp "build/work/GeoLite2-City-Locations-en.csv" GeoLite2-City-Locations-en.csv
+          fi
+          if [ "${COMMIT_MMDB}" = "true" ]; then
+            cp "dist/GeoLite2-City_${VERSION}.mmdb" GeoLite2-City.mmdb
+          fi
+
+          # geonames.db / *.db 被 .gitignore 忽略，需强制加入
+          git add -A
+          git add -f geonames.db
+          if [ "${COMMIT_MMDB}" = "true" ]; then
+            git add -f GeoLite2-City.mmdb
+          fi
+
+          if git diff --cached --quiet; then
+            echo "仓库无变更（上游版本未更新），跳过提交"
+            exit 0
+          fi
+          git commit -m "data: update geolocation data to ${VERSION}"
+          git push

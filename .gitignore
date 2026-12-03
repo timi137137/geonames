@@ -1,2 +1,5 @@
 geonames.db
 geonames
+build/
+dist/
+*.part
